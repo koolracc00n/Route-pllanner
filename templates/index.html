@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Smart Route Planner</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+    <style>
+        #map { height: 500px; }
+    </style>
+</head>
+
+<body>
+
+<h2>Route Planner</h2>
+
+<input type="text" id="source" placeholder="Source">
+<input type="text" id="destination" placeholder="Destination">
+<button onclick="findRoute()">Find Route</button>
+
+<div id="map"></div>
+
+<script>
+let map = L.map('map').setView([20, 78], 5);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: 'Map data © OpenStreetMap contributors'
+}).addTo(map);
+
+
+let nodes = {};
+let nodeCount = 0;
+let routeLine = null;
+
+
+map.on('click', function(e) {
+    nodeCount++;
+
+    let name = "N" + nodeCount;
+
+    nodes[name] = [e.latlng.lat, e.latlng.lng];
+
+    L.marker(nodes[name])
+        .addTo(map)
+        .bindPopup(name)
+        .openPopup();
+});
+
+async function findRoute() {
+    let source = document.getElementById("source").value;
+    let destination = document.getElementById("destination").value;
+
+    let keys = Object.keys(nodes);
+
+    let edges = [];
+
+    
+    for (let i = 0; i < keys.length - 1; i++) {
+        edges.push({
+            u: keys[i],
+            v: keys[i + 1],
+            w: 1
+        });
+    }
+
+    let nodeList = [];
+
+    for (let key in nodes) {
+        let [x, y] = nodes[key];
+        nodeList.push({ name: key, x: x, y: y });
+    }
+
+    let response = await fetch("http://localhost:3000/route", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            nodes: nodeList,
+            edges,
+            source,
+            destination
+        })
+    });
+
+    let data = await response.text();
+
+    drawRoute(data);
+}
+
+function drawRoute(output) {
+    console.log("Raw output:", output);
+
+    let lines = output.split("\n");
+
+    if (!lines[0] || lines[0].includes("No")) {
+        alert("No valid route found");
+        return;
+    }
+
+    let path = lines[0].trim().split(" ");
+
+    console.log("Parsed path:", path);
+
+    let latlngs = path.map(p => {
+        if (!nodes[p]) {
+            console.error("Node not found:", p);
+            return null;
+        }
+        return nodes[p];
+    }).filter(x => x !== null);
+
+    console.log("LatLngs:", latlngs);
+
+    if (latlngs.length < 2) {
+        console.error("Not enough valid points to draw route");
+        return;
+    }
+
+    if (routeLine) {
+        map.removeLayer(routeLine);
+    }
+
+    routeLine = L.polyline(latlngs, {
+        color: 'blue',
+        weight: 5
+    }).addTo(map);
+}
+</script>
+
+</body>
+</html>
